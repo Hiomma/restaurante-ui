@@ -17,6 +17,7 @@ import { SnackbarProvider } from 'notistack';
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => '/stock',
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 // Same contract as the real dialog, without html5-qrcode/camera in tests.

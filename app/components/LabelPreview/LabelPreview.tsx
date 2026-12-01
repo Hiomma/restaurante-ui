@@ -14,6 +14,11 @@ export interface LabelData {
   /** Unidade do produto no cadastro (kg | l) — em litro a etiqueta sai em ml. */
   unit?: 'kg' | 'l';
   recebimentoDate: string;
+  /**
+   * Rótulo da data acima da validade. Porcionamento usa "Data do
+   * porcionamento"; recebimento/avulsa usam o padrão "Data do recebimento:".
+   */
+  dateLabel?: string;
   expiryDate: string;
   lote?: string;
   responsavel?: string;
@@ -73,7 +78,7 @@ export default function LabelPreview({ data }: { data: LabelData }) {
           {[
             { label: null as string | null, value: data.storage, align: 'left' as const },
             { label: null, value: `${data.weightGrams}${unitSuffix(data.unit)}`, align: 'right' as const },
-            { label: 'Data do recebimento:', value: formatDate(data.recebimentoDate), align: 'left' as const },
+            { label: data.dateLabel ?? 'Data do recebimento:', value: formatDate(data.recebimentoDate), align: 'left' as const },
             { label: 'Lote:', value: data.lote || '—', align: 'left' as const },
             { label: 'Data validade:', value: formatDate(data.expiryDate), align: 'left' as const },
             { label: 'Responsável:', value: data.responsavel || '—', align: 'left' as const },

@@ -260,6 +260,8 @@ export default function PortioningsPage() {
   const [looseSaving, setLooseSaving] = useState(false);
   /** Etiquetas avulsas geradas na última ação (preview + devolução/descarte). */
   const [looseItems, setLooseItems] = useState<StockItem[]>([]);
+  /** Quantidade pedida no diálogo de etiqueta avulsa (para o preview). */
+  const qtyLoose = Math.max(1, Math.min(100, parseInt(looseQty, 10) || 1));
 
   // ===== Devolução / descarte de etiqueta avulsa (total ou parcial) =====
   const [looseAction, setLooseAction] = useState<{
@@ -581,6 +583,8 @@ export default function PortioningsPage() {
           weightGrams: item.weightGrams,
           unit: rowProduct?.unit,
           recebimentoDate: item.manipulationDate,
+          // Etiqueta de porcionamento: a data é a do PORCIONAMENTO.
+          dateLabel: 'Data do porcionamento:',
           expiryDate: item.expiryDate,
           lote: item.lote,
           responsavel: item.employeeName,
@@ -603,9 +607,14 @@ export default function PortioningsPage() {
   };
 
   const handleDelete = async () => {
-    if (deleteTarget) {
+    if (!deleteTarget) return;
+    try {
+      // A API faz a reversão em cascata (etiquetas, movimentações, bruta).
       await deletePortioning.mutateAsync(deleteTarget);
+      enqueueSnackbar('Porcionamento excluído e estoque revertido.', { variant: 'success' });
       setDeleteTarget(null);
+    } catch {
+      enqueueSnackbar('Erro ao excluir o porcionamento. Nada foi alterado.', { variant: 'error' });
     }
   };
 
@@ -945,7 +954,7 @@ export default function PortioningsPage() {
             >
               <VisibilityIcon fontSize="small" />
             </IconButton>
-            {!porcionamentoDelete && (
+            {porcionamentoDelete && (
               <IconButton
                 size="small"
                 onClick={() => setDeleteTarget(p._id)}
@@ -1252,11 +1261,15 @@ export default function PortioningsPage() {
                         <MenuItem value="">
                           <em>Produto gerado</em>
                         </MenuItem>
-                        {products?.map((p) => (
-                          <MenuItem key={p._id} value={p._id}>
-                            {p.name}
-                          </MenuItem>
-                        ))}
+                        {/* Só produtos cadastrados como "Porcionado" podem
+                            ser saída de um porcionamento. */}
+                        {products
+                          ?.filter((p) => p.category === 'Porcionado')
+                          .map((p) => (
+                            <MenuItem key={p._id} value={p._id}>
+                              {p.name}
+                            </MenuItem>
+                          ))}
                       </TextField>
                           <TextField
                             type="number"
@@ -1488,6 +1501,22 @@ export default function PortioningsPage() {
                   onChange={(e) => setLooseWeight(e.target.value)}
                   sx={fieldSx}
                 />
+                {/* Valor prévio de CADA etiqueta individual: o peso digitado
+                    é o de uma etiqueta — nunca é dividido pela quantidade. */}
+                {Number(looseWeight) > 0 && (
+                  <Typography
+                    variant="caption"
+                    sx={{ color: colors.brand.navyDark, mt: 0.5, display: 'block' }}
+                  >
+                    Cada etiqueta: {Number(looseWeight)}
+                    {unitSuffix(products?.find((p) => p._id === looseProduct)?.unit)}
+                    {qtyLoose > 1
+                      ? ` × ${qtyLoose} etiquetas = ${Number(looseWeight) * qtyLoose} ${
+                          unitSuffix(products?.find((p) => p._id === looseProduct)?.unit)
+                        } no total`
+                      : ''}
+                  </Typography>
+                )}
               </Box>
               <Box>
                 <FieldLabel required>Quantidade de etiquetas</FieldLabel>

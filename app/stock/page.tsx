@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Box,
   Typography,
@@ -148,6 +149,29 @@ function DaysChip({ expiryDate }: { expiryDate: string }) {
 }
 
 export default function StockPage() {
+  // `useSearchParams()` em componente de página exige <Suspense> (Next 16).
+  return (
+    <Suspense
+      fallback={
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+          <CircularProgress />
+        </Box>
+      }
+    >
+      <StockContent />
+    </Suspense>
+  );
+}
+
+function StockContent() {
+  const searchParams = useSearchParams();
+  // Deep-link do dashboard: /stock?life=expiring (vencendo na semana) ou
+  // /stock?life=expired (vencidos) já com o card de KPI correspondente ativo.
+  const initialLife = (() => {
+    const raw = (searchParams.get('life') ?? '').trim().toLowerCase();
+    return raw === 'expiring' || raw === 'expired' ? raw : 'all';
+  })();
+
   const { enqueueSnackbar } = useSnackbar();
   const { data: products, isLoading: loadingProducts } = useProducts();
   const { data: items, isLoading: loadingItems } = useStockItems();
@@ -171,7 +195,7 @@ export default function StockPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<'move' | 'writeoff' | null>(null);
   const [bulkDest, setBulkDest] = useState('');
-  const [kpiFilter, setKpiFilter] = useState<KpiFilterState>({ life: 'all', type: 'all' });
+  const [kpiFilter, setKpiFilter] = useState<KpiFilterState>({ life: initialLife, type: 'all' });
   const [pdfOpen, setPdfOpen] = useState(false);
   const [conferenceAt, setConferenceAt] = useState('');
   // Leitura de QR pela câmera: preenche o campo de busca do estoque.

@@ -87,6 +87,7 @@ export const colors = {
     warningTint: '#FFF3E0',
     warningBg: '#FFF8E1',
     warningBorder: '#FFCC80',
+    warningDeep: '#BF360C',
     danger: '#C62828',
     dangerStrong: '#D32F2F',
     dangerDeep: '#B71C1C',

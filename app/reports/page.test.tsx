@@ -14,6 +14,18 @@
  *   leaves "todas" and excludes only that destination. The individual
  *   checkboxes are always clickable (they used to be disabled while
  *   "Todas as opções" was checked, so the filter could not be changed).
+ * - The writeoff columns are FIXED (Peso Kg/L, Porcentagem %, Porções)
+ *   with no "Colunas opcionais" checkboxes and no VENDA columns; the
+ *   writeoff filter affects ONLY this report (Rendimento keeps its own
+ *   top filters).
+ * - Unchecking "Todas as opções" keeps every destination selected
+ *   instead of clearing the selection (which zeroed all columns).
+ * - The Produção tab uses the REAL average weight per product (moving
+ *   average of that product's outputs — never the mixed portioning
+ *   average that lumps tiras + iscas together) and the bottleneck rule
+ *   for "Bruto Estimado a Retirar": MAX over the subproducts of the SAME
+ *   raw material divided by its historical yield, summed only across
+ *   distinct raw materials (never summing brutos of one raw).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, cleanup } from '@testing-library/react';
@@ -46,6 +58,21 @@ vi.mock('@/lib/api', () => {
       group: 'Carnes',
       storageMethod: 'Refrigerado',
       shelfLifeDays: 3,
+      category: 'Porcionado',
+      // 70 etiquetas em estoque → 10 abaixo do mínimo.
+      minPortionedQuantity: 80,
+    },
+    {
+      // Segundo subproduto da MESMA matéria-prima (p-raw) — serve para
+      // provar a regra do gargalo: o bruto NÃO é a soma dos dois.
+      _id: 'p-out2',
+      name: 'ISCA DE FRALDINHA 300g',
+      group: 'Carnes',
+      storageMethod: 'Refrigerado',
+      shelfLifeDays: 3,
+      category: 'Porcionado',
+      // Nenhuma etiqueta em estoque → 10 abaixo do mínimo.
+      minPortionedQuantity: 10,
     },
   ];
   // 77 etiquetas produzidas, 70 ainda em estoque — as outras 7 foram
@@ -91,10 +118,22 @@ vi.mock('@/lib/api', () => {
           portionsCount: 77,
           portionWeightGrams: 250,
         },
+        {
+          // Sem etiquetas declaradas (0) — não altera os totais de
+          // Produzido/Em estoque dos testes; só alimenta o cálculo de
+          // produção (peso médio real de 300g).
+          productId: 'p-out2',
+          productName: 'ISCA DE FRALDINHA 300g',
+          portionsCount: 0,
+          portionWeightGrams: 300,
+        },
       ],
       rawWeightGrams: 25000,
       cleanWeightGrams: 19250,
       lossGrams: 5750,
+      // Média MISTA do registro (limpo/porções) — o cálculo de produção
+      // NÃO pode usá-la: ela junta tiras (250g) e iscas (300g).
+      portionWeightGrams: 210,
       date: '2026-11-18T00:00:00.000Z',
       lote: 'L-87568',
       batchId: 'BATCH-PORT-1',
@@ -175,5 +214,71 @@ describe('Relatórios — aba Perdas', () => {
 
     // O total produzido não depende do filtro de baixa.
     expect(screen.getByText(/Produzido: 77 etiqueta\(s\) \(19250g\)/)).toBeTruthy();
+  });
+
+  it('colunas de baixa são fixas (3) e as de VENDA saíram da tabela', async () => {
+    renderPage();
+    await screen.findByText(/Perdido: 7 porção\(ões\) \(1750g\)/);
+
+    // As 3 colunas de baixa sempre visíveis, com os rótulos novos…
+    expect(screen.getByRole('columnheader', { name: 'Peso Kg/L' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Porcentagem %' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Porções' })).toBeTruthy();
+
+    // …e NENHUMA coluna de venda nem bloco de "Colunas opcionais".
+    expect(screen.queryByRole('columnheader', { name: 'Peso Venda' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: '% Venda' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Porções Vendidas' })).toBeNull();
+    expect(screen.queryByText('Colunas opcionais:')).toBeNull();
+
+    // A porcentagem é calculada sobre o peso produzido: 1750 / 19250.
+    const tables = screen.getAllByRole('table');
+    const prodTable = tables.find((t) =>
+      within(t).queryByRole('columnheader', { name: 'Peso Kg/L' }),
+    )!;
+    expect(prodTable).toBeTruthy();
+    expect(within(prodTable).getByText('9.1%')).toBeTruthy();
+  });
+
+  it('desmarcar "Todas as opções" mantém todos os destinos no filtro', async () => {
+    renderPage();
+    expect(await screen.findByText(/Perdido: 7 porção\(ões\) \(1750g\)/)).toBeTruthy();
+
+    // Desmarcar "Todas" NÃO pode zerar as colunas (relWriteoffs ficava
+    // [] e o filtro excluía tudo): o total continua o mesmo.
+    fireEvent.click(screen.getByLabelText('Todas as opções'));
+    expect((screen.getByLabelText('Todas as opções') as HTMLInputElement).checked).toBe(false);
+    expect(await screen.findByText(/Perdido: 7 porção\(ões\) \(1750g\)/)).toBeTruthy();
+
+    // Agora excluir um destino deixa só o outro.
+    fireEvent.click(screen.getByLabelText('ERRO GARÇOM'));
+    expect(await screen.findByText(/Perdido: 3 porção\(ões\) \(750g\)/)).toBeTruthy();
+  });
+
+  it('Produção: peso médio real por produto e bruto pelo gargalo (MAX)', async () => {
+    renderPage();
+    await screen.findByText(/Perdido: 7 porção\(ões\) \(1750g\)/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Produção' }));
+
+    // Peso Porção usa a média do PRÓPRIO produto (tiras 250g, iscas 300g)
+    // — nunca a média mista do porcionamento (210g).
+    const headers = await screen.findAllByRole('columnheader', { name: 'Peso Porção' });
+    const prodTable = headers[0].closest('table')!;
+    expect(within(prodTable).getByText('250g')).toBeTruthy();
+    expect(within(prodTable).getByText('300g')).toBeTruthy();
+    expect(within(prodTable).queryByText('210g')).toBeNull();
+
+    // Gargalo: os DOIS subprodutos saem da MESMA matéria-prima (p-raw,
+    // rendimento 19250/25000 = 77%) — vale o MAIOR bruto, nunca a soma:
+    //   tiras: 10 × 250g / 0.77 = 3247g
+    //   iscas: 10 × 300g / 0.77 = 3896g  ← gargalo
+    // A soma seria 7143g (7.14kg) e a média mista antiga 4200g (4.20kg).
+    const kpiLabel = screen.getAllByText('Bruto Estimado a Retirar').find(
+      (el) => el.closest('table') === null,
+    )!;
+    const kpiBox = kpiLabel.parentElement!;
+    expect(within(kpiBox).getByText('3.90kg')).toBeTruthy();
+    expect(within(kpiBox).queryByText('7.14kg')).toBeNull();
+    expect(within(kpiBox).queryByText('4.20kg')).toBeNull();
   });
 });

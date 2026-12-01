@@ -200,13 +200,6 @@ export default function DashboardPage() {
       return pa - pb;
     });
 
-  const attention = inStock
-    .filter((i) => {
-      const ls = lifeStatus(i);
-      return ls === 'expired' || ls === 'expiring';
-    })
-    .sort((a, b) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime());
-
   // Agenda: itens vencidos ou vencendo nos próximos 7 dias (finalizados ficam de fora).
   const agendaAlerts: AgendaItem[] = agendaItems
     .filter((item) => {
@@ -257,6 +250,46 @@ export default function DashboardPage() {
         <CircularProgress />
       ) : (
         <>
+          {expiringCount > 0 && (
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 2,
+                flexWrap: 'wrap',
+                bgcolor: colors.status.warningBg,
+                border: `1px solid ${colors.status.warningBorder}`,
+                borderRadius: 2,
+                p: 2,
+                mb: 2.5,
+              }}
+            >
+              <AccessTimeIcon sx={{ color: colors.status.warning, flexShrink: 0 }} />
+              <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 700, color: colors.status.warning }}>
+                  {expiringCount} etiqueta(s) vencendo na semana!
+                </Typography>
+                <Typography variant="body2" sx={{ color: colors.status.warning, mt: 0.25 }}>
+                  Confira a validade e priorize o consumo.
+                </Typography>
+              </Box>
+              <Button
+                variant="contained"
+                onClick={() => router.push('/stock?life=expiring')}
+                sx={{
+                  bgcolor: colors.status.warning,
+                  textTransform: 'none',
+                  borderRadius: 1.5,
+                  flexShrink: 0,
+                  px: 2.5,
+                  '&:hover': { bgcolor: colors.status.warningDeep },
+                }}
+              >
+                Ver Estoque
+              </Button>
+            </Box>
+          )}
+
           {expiredCount > 0 && (
             <Box
               sx={{
@@ -282,7 +315,7 @@ export default function DashboardPage() {
               </Box>
               <Button
                 variant="contained"
-                onClick={() => router.push('/stock')}
+                onClick={() => router.push('/stock?life=expired')}
                 sx={{
                   bgcolor: colors.status.danger,
                   textTransform: 'none',
@@ -512,7 +545,7 @@ export default function DashboardPage() {
           </Grid>
 
           <Grid container spacing={2} sx={{ mb: 3 }}>
-            <Grid size={{ xs: 12, md: 6 }}>
+            <Grid size={{ xs: 12, md: 12 }}>
               <Card sx={cardSx}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, p: 2.5, pb: 1.5 }}>
                   <EventNoteIcon sx={{ color: colors.brand.navy, fontSize: 20 }} />
@@ -576,64 +609,6 @@ export default function DashboardPage() {
                       ]}
                     />
                   )}
-                </Box>
-              </Card>
-            </Grid>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <Card sx={cardSx}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, p: 2.5, pb: 1.5 }}>
-                  <WarningAmberIcon sx={{ color: colors.status.danger, fontSize: 20 }} />
-                  <Typography variant="h6" fontWeight="bold">
-                    Atenção Urgente
-                  </Typography>
-                  <Button
-                    size="small"
-                    onClick={() => router.push('/reports?tab=compras')}
-                    sx={{
-                      ml: 'auto',
-                      textTransform: 'none',
-                      color: colors.status.danger,
-                      fontWeight: 600,
-                    }}
-                  >
-                    Ver relatório
-                  </Button>
-                </Box>
-                <Box sx={{ px: 2.5, pb: 2.5 }}>
-                  <ResponsiveTable
-                    paper={false}
-                    size="small"
-                    tableSx={tableSx}
-                    headerCellSx={thSx}
-                    rows={attention}
-                    rowKey={(item) => item._id}
-                    emptyMessage="Nenhum item em atenção"
-                    columns={[
-                      {
-                        id: 'produto',
-                        header: 'Produto',
-                        fullWidthOnMobile: true,
-                        cell: (item) => (
-                          <Typography fontWeight={600}>{item.product.productName}</Typography>
-                        ),
-                      },
-                      {
-                        id: 'validade',
-                        header: 'Validade',
-                        cell: (item) => formatDate(item.expiryDate),
-                      },
-                      {
-                        id: 'status',
-                        header: 'Status',
-                        cell: (item) =>
-                          lifeStatus(item) === 'expired' ? (
-                            <Chip label="Vencido" size="small" sx={chipRed} />
-                          ) : (
-                            <Chip label="Esta semana" size="small" sx={chipAmber} />
-                          ),
-                      },
-                    ]}
-                  />
                 </Box>
               </Card>
             </Grid>

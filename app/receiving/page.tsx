@@ -169,7 +169,9 @@ export default function ReceivingPage() {
       if (!product) continue;
       const peso = Number(row.peso);
       const qtd = Number(row.qtd);
-      const weightEach = qtd === 1 ? peso : Math.round(peso / qtd);
+      // Cada etiqueta sai COM O PESO INFORMADO — sem dividir pela quantidade.
+      // Ex.: 12 garrafas × 900ml → 12 etiquetas de 900ml (total 10,8L).
+      const weightEach = peso;
       const expiryDate =
         row.validadeOriginal || addDays(recebimentoDate, product.shelfLifeDays);
       for (let i = 0; i < qtd; i++) {
@@ -527,13 +529,14 @@ export default function ReceivingPage() {
                   </TextField>
                 </Box>
                 <Box>
-                  <FieldLabel required>Peso (g)</FieldLabel>
+                  <FieldLabel required>Peso por Etiqueta (g)</FieldLabel>
                   <TextField
                     type="number"
                     fullWidth
                     size="small"
                     sx={fieldSx}
-                    placeholder="Ex: 200"
+                    placeholder="Ex: 900"
+                    helperText="O peso de CADA etiqueta (não é dividido pela quantidade)"
                     value={row.peso ?? ''}
                     onChange={(e) => updateRow(index, { peso: e.target.value })}
                   />
