@@ -210,6 +210,24 @@ function buildPortioningColumns(
   ];
 }
 
+/**
+ * Distribui o peso TOTAL (g) entre `qty` etiquetas em gramas INTEIRAS:
+ * `base = Math.floor(total / qty)` e `remainder = total - base * qty` —
+ * as `remainder` primeiras etiquetas ficam com `base + 1` e as demais
+ * com `base`. A soma bate exatamente com o total digitado.
+ */
+function distributeTotalGrams(total: number, qty: number): number[] {
+  const totalGrams = Math.max(0, Math.round(total));
+  const base = Math.floor(totalGrams / qty);
+  const remainder = totalGrams - base * qty;
+  return Array.from({ length: qty }, (_, i) => (i < remainder ? base + 1 : base));
+}
+
+/** Média por etiqueta em texto: inteira sem casas decimais, senão 2. */
+function avgGramsText(avg: number): string {
+  return Number.isInteger(avg) ? String(avg) : avg.toFixed(2);
+}
+
 export default function PortioningsPage() {
   const { enqueueSnackbar } = useSnackbar();
   const { data: portionings, isLoading } = usePortionings();
@@ -253,6 +271,11 @@ export default function PortioningsPage() {
   const [historySearch, setHistorySearch] = useState('');
   const [looseLabelOpen, setLooseLabelOpen] = useState(false);
   const [looseProduct, setLooseProduct] = useState('');
+  /**
+   * Peso TOTAL do rendimento (g) digitado pelo operador — o sistema o
+   * distribui entre as etiquetas (média + 1g nas primeiras quando não
+   * divide exato); NUNCA é o peso de uma única etiqueta.
+   */
   const [looseWeight, setLooseWeight] = useState('');
   const [looseDest, setLooseDest] = useState('');
   /** Quantidade de etiquetas avulsas a gerar (cada uma com lote/QR próprio). */
@@ -262,6 +285,18 @@ export default function PortioningsPage() {
   const [looseItems, setLooseItems] = useState<StockItem[]>([]);
   /** Quantidade pedida no diálogo de etiqueta avulsa (para o preview). */
   const qtyLoose = Math.max(1, Math.min(100, parseInt(looseQty, 10) || 1));
+  /** Peso TOTAL digitado (g), arredondado — base da distribuição. */
+  const looseTotalGrams = Math.max(0, Math.round(Number(looseWeight) || 0));
+  /** Média de peso por etiqueta (exibida em tempo real no diálogo). */
+  const looseAvgText = avgGramsText(looseTotalGrams / qtyLoose);
+  /** Totais das etiquetas já geradas (preview pós-geração). */
+  const looseGeneratedTotal = looseItems.reduce((sum, i) => sum + i.weightGrams, 0);
+  const looseUnitSuffix = unitSuffix(
+    looseItems.length > 0 ? unitOf(looseItems[0].product.productId) : undefined,
+  );
+  const looseGeneratedAvgText = avgGramsText(
+    looseGeneratedTotal / (looseItems.length || 1),
+  );
 
   // ===== Devolução / descarte de etiqueta avulsa (total ou parcial) =====
   const [looseAction, setLooseAction] = useState<{
@@ -661,7 +696,8 @@ export default function PortioningsPage() {
   }
 
   const handleCreateLooseLabel = async () => {
-    if (!looseProduct || !looseWeight || !looseDest) return;
+    const totalGrams = Math.round(Number(looseWeight));
+    if (!looseProduct || !(totalGrams > 0) || !looseDest) return;
     const qty = Math.max(1, Math.min(100, parseInt(looseQty, 10) || 1));
     const product = products?.find((p) => p._id === looseProduct);
     if (!product || product.allowLooseLabel !== true) {
@@ -673,7 +709,8 @@ export default function PortioningsPage() {
     setLooseSaving(true);
     const created: StockItem[] = [];
     try {
-      const weightGrams = Number(looseWeight);
+      // Peso de CADA etiqueta: distribuído do total (soma exata ao total).
+      const weights = distributeTotalGrams(totalGrams, qty);
       const [y, m, d] = todayISODate().split('-').map(Number);
       const exp = new Date(y, (m || 1) - 1, d || 1);
       exp.setDate(exp.getDate() + (product.shelfLifeDays ?? 0));
@@ -686,6 +723,9 @@ export default function PortioningsPage() {
         // é gerado pela API (índice único), garantindo um código por etiqueta.
         const loteAvulsa = generateLooseLote(usedLotes);
         usedLotes.add(loteAvulsa);
+
+        // Peso distribuído DESTA etiqueta (item + movimento de entrada).
+        const weightGrams = weights[i];
 
         const item = await createStockItem.mutateAsync({
           productId: product._id,
@@ -1492,7 +1532,7 @@ export default function PortioningsPage() {
             </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' }, gap: 2 }}>
               <Box>
-                <FieldLabel required>Peso (g)</FieldLabel>
+                <FieldLabel required>Peso total (g)</FieldLabel>
                 <TextField
                   type="number"
                   fullWidth
@@ -1501,20 +1541,16 @@ export default function PortioningsPage() {
                   onChange={(e) => setLooseWeight(e.target.value)}
                   sx={fieldSx}
                 />
-                {/* Valor prévio de CADA etiqueta individual: o peso digitado
-                    é o de uma etiqueta — nunca é dividido pela quantidade. */}
-                {Number(looseWeight) > 0 && (
+                {/* Peso TOTAL do rendimento: é DIVIDIDO entre as etiquetas
+                    (média + 1g nas primeiras quando não divide exato). */}
+                {looseTotalGrams > 0 && (
                   <Typography
                     variant="caption"
                     sx={{ color: colors.brand.navyDark, mt: 0.5, display: 'block' }}
                   >
-                    Cada etiqueta: {Number(looseWeight)}
-                    {unitSuffix(products?.find((p) => p._id === looseProduct)?.unit)}
-                    {qtyLoose > 1
-                      ? ` × ${qtyLoose} etiquetas = ${Number(looseWeight) * qtyLoose} ${
-                          unitSuffix(products?.find((p) => p._id === looseProduct)?.unit)
-                        } no total`
-                      : ''}
+                    ≈ {looseAvgText}
+                    {unitSuffix(products?.find((p) => p._id === looseProduct)?.unit)} por etiqueta
+                    {qtyLoose > 1 ? ` (distribuído em ${qtyLoose} etiquetas)` : ''}
                   </Typography>
                 )}
               </Box>
@@ -1575,7 +1611,7 @@ export default function PortioningsPage() {
           </Button>
           <Button
             variant="contained"
-            disabled={!looseProduct || !looseWeight || !looseDest || looseSaving}
+            disabled={!looseProduct || looseTotalGrams <= 0 || !looseDest || looseSaving}
             onClick={handleCreateLooseLabel}
             sx={containedSx}
           >
@@ -1600,7 +1636,9 @@ export default function PortioningsPage() {
           >
             <Typography variant="body1" sx={{ color: colors.gray[500] }}>
               {looseItems.length} etiqueta(s) avulsa(s) gerada(s) —{' '}
-              {looseItems[0].product.productName}
+              {looseItems[0].product.productName} — total {looseGeneratedTotal}
+              {looseUnitSuffix} (≈ {looseGeneratedAvgText}
+              {looseUnitSuffix} por etiqueta)
             </Typography>
             <Box sx={{ display: 'flex', gap: 1 }}>
               <Button

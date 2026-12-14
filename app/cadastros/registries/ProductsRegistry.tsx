@@ -120,12 +120,17 @@ export default function ProductsRegistry() {
       unit: 'kg' as const,
       minPortionedQuantity: undefined,
       consumeAfterOpeningDays: undefined,
+      portionWeightGrams: undefined,
       allowLooseLabel: false,
     },
   });
 
   // Unidade do produto: 'l' (marcado "Está em litro") ou 'kg' (desmarcado).
   const unit = form.watch('unit') || 'kg';
+
+  // Categoria selecionada — o peso da porção só existe para produtos
+  // porcionados (previsão de produção).
+  const category = form.watch('category') || 'Materia Prima';
 
   const filteredProducts = products?.filter((p) => {
     const term = normalize(search.trim());
@@ -163,6 +168,7 @@ export default function ProductsRegistry() {
       unit: 'kg' as const,
       minPortionedQuantity: undefined,
       consumeAfterOpeningDays: undefined,
+      portionWeightGrams: undefined,
       allowLooseLabel: false,
     });
     setDialogOpen(true);
@@ -184,6 +190,7 @@ export default function ProductsRegistry() {
       unit: p.unit === 'l' ? ('l' as const) : ('kg' as const),
       minPortionedQuantity: p.minPortionedQuantity || undefined,
       consumeAfterOpeningDays: p.consumeAfterOpeningDays || undefined,
+      portionWeightGrams: p.portionWeightGrams || undefined,
       allowLooseLabel: !!p.allowLooseLabel,
     });
     setDialogOpen(true);
@@ -202,6 +209,13 @@ export default function ProductsRegistry() {
       allowLooseLabel: !!data.allowLooseLabel,
       // Unidade da quantidade mínima: marcado "Está em litro" → 'l', senão 'kg'.
       unit: data.unit === 'l' ? 'l' : 'kg',
+      // Peso da porção (g): só faz sentido para produtos porcionados (usado
+      // apenas na previsão de produção). Vazio/NaN e categoria diferente de
+      // 'Porcionado' viram `null` — o payload nunca carrega NaN.
+      portionWeightGrams:
+        data.category === 'Porcionado' && Number.isFinite(data.portionWeightGrams)
+          ? data.portionWeightGrams
+          : null,
     };
     if (!payload.groupId) delete payload.groupId;
     try {
@@ -550,6 +564,27 @@ export default function ProductsRegistry() {
                 sx={fieldSx}
               />
             </Box>
+
+            {category === 'Porcionado' && (
+              <Box>
+                <FieldLabel>Peso da porção (g)</FieldLabel>
+                <TextField
+                  size="small"
+                  type="number"
+                  placeholder="Ex: 150"
+                  slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                  {...form.register('portionWeightGrams', { valueAsNumber: true })}
+                  error={!!form.formState.errors.portionWeightGrams}
+                  helperText={
+                    form.formState.errors.portionWeightGrams
+                      ? form.formState.errors.portionWeightGrams.message
+                      : 'Usado apenas na previsão de produção'
+                  }
+                  fullWidth
+                  sx={fieldSx}
+                />
+              </Box>
+            )}
 
             <Box>
               <FieldLabel>Depois de aberto ou retirado do congelamento, consumir em (dias)</FieldLabel>

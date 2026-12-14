@@ -102,6 +102,12 @@ export interface ResponsiveTableProps<T> {
    */
   footerNote?: ReactNode;
   /**
+   * Cells of a trailing SUMMARY/TOTALS row — one cell per column, in the
+   * same order as `columns`. Rendered on desktop only (mobile cards have
+   * no columns to total); ignored while there are no rows.
+   */
+  footerCells?: ReactNode[];
+  /**
    * Content rendered above the mobile card list only. Use it for controls
    * that live in the desktop header row (e.g. a "select all" checkbox) so
    * they are not lost on small screens.
@@ -148,6 +154,7 @@ export default function ResponsiveTable<T>({
   rowSx,
   expandedRow,
   footerNote,
+  footerCells,
   mobileListHeader,
   emptyMessage = 'Nenhum registro encontrado',
   loading,
@@ -404,6 +411,19 @@ export default function ResponsiveTable<T>({
               </Fragment>
             );
           })}
+          {footerCells && list.length > 0 && (
+            <TableRow>
+              {(leadingHeader !== undefined || leading) && (
+                <TableCell padding={leading ? leadingPadding : undefined} sx={headerSx} />
+              )}
+              {footerCells.map((cell, i) => (
+                <TableCell key={i} sx={headerSx}>
+                  {cell}
+                </TableCell>
+              ))}
+              {actions && <TableCell sx={headerSx} />}
+            </TableRow>
+          )}
           {list.length === 0 && (
             <TableRow>
               <TableCell colSpan={colSpan} align="center" sx={{ py: 4 }}>

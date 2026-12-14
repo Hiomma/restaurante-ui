@@ -70,6 +70,8 @@ export interface Product {
   minPortionedQuantity: number;
   consumeAfterOpeningDays: number;
   allowLooseLabel?: boolean;
+  /** Peso da porção final (g) — usado apenas na previsão de produção. */
+  portionWeightGrams?: number | null;
   createdAt: string;
 }
 

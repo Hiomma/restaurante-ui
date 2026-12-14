@@ -49,6 +49,10 @@ export const productSchema = z.object({
   unit: z.enum(['kg', 'l']).optional(),
   minPortionedQuantity: z.preprocess(emptyToUndefined, z.number().min(0).optional()),
   consumeAfterOpeningDays: z.preprocess(emptyToUndefined, z.number().min(0).optional()),
+  portionWeightGrams: z.preprocess(
+    emptyToUndefined,
+    z.number().int().min(0).nullable().optional(),
+  ),
   allowLooseLabel: z.boolean().optional(),
 });
 

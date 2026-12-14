@@ -132,17 +132,14 @@ const FIXED_MOVE_DESTINATIONS = ['Salão', 'Bar', 'Cozinha'];
 const FIXED_WRITEOFF_DESTINATIONS = ['Perda', 'Não encontrado'];
 
 /**
- * Colunas de BAIXA do Relatório de Produção e Baixas — FIXAS (sem
- * checkbox): mostram peso, porcentagem e porções do(s) motivo(s) de baixa
- * marcados na linha "Baixas:". As demais colunas da tabela também são
- * fixas: Data, Produto, Fornecedor, Lote do Produto, Lote de Origem, Peso
- * Total Produzido, Total de Etiquetas Produzidas e estoque atual.
+ * Colunas de BAIXA do Relatório de Produção e Baixas: UM GRUPO de 3
+ * colunas (Peso · Qtd. Etiquetas · %) por opção de baixa marcada na linha
+ * "Baixas:" — cada destino marcado aparece separado, mesmo com várias
+ * opções marcadas. As demais colunas são fixas: Data, Produto, Fornecedor,
+ * Lote do Produto, Lote de Origem, Peso Total Produzido, Total de Etiquetas
+ * Produzidas e estoque atual. Sem nenhuma opção marcada, os grupos somem e
+ * um aviso ocupa o lugar (nenhum dado de baixa aparece sem seleção).
  */
-const WRITEOFF_REL_COLUMNS: { key: string; label: string }[] = [
-  { key: 'perdaPeso', label: 'Peso Kg/L' },
-  { key: 'perdaPct', label: 'Porcentagem %' },
-  { key: 'perdaQtd', label: 'Porções' },
-];
 
 /**
  * Linha do Relatório de Produção e Baixas: UM produto porcionado (saída de
@@ -162,10 +159,12 @@ interface ProductionReportRow {
   etiquetasProduzidas: number;
   pesoEstoque: number;
   qtdEstoque: number;
-  /** Baixas do período (só entra no relatório se o destino passar no filtro). */
-  perdaPeso: number;
-  perdaQtd: number;
-  pctPerda: number;
+  /**
+   * Baixas do período POR DESTINO (chave canônica de `writeoffKey`), só
+   * para os destinos que passam no filtro da linha "Baixas:". Cada destino
+   * marcado vira um grupo de colunas próprio (Peso · Qtd. Etiquetas · %).
+   */
+  writeoffs: Record<string, { peso: number; qtd: number }>;
   /** Vendas do período (movimentações para Salão/Bar/Cozinha). */
   vendaPeso: number;
   vendaQtd: number;
@@ -621,9 +620,11 @@ function ReportsContent() {
   const [relFrom, setRelFrom] = useState('');
   const [relTo, setRelTo] = useState('');
   /**
-   * "Todas as opções" de baixa: marcada → sem filtro por destino. Clicar
-   * numa caixa individual com ela marcada desmarca "todas" e exclui só o
-   * destino clicado (ver `toggleRelWriteoff`).
+   * "Todas as opções" de baixa: marcada → sem filtro por destino (todas
+   * aparecem marcadas). DESMARCAR "Todas" desmarca também todas as
+   * individuais (zero opções → sem colunas de baixa, com aviso). Clicar
+   * numa caixa individual com "Todas" marcada desmarca "todas" e exclui só
+   * o destino clicado (ver `toggleRelWriteoff`).
    */
   const [relAllWriteoffs, setRelAllWriteoffs] = useState(true);
   /** Destinos de baixa (Cadastros → Destinos) marcados para filtrar. */
@@ -724,24 +725,6 @@ function ReportsContent() {
     }
   }
 
-  /**
-   * Rendimento histórico por MATÉRIA-PRIMA: média móvel (até 5
-   * porcionamentos; usa os que existirem) de `peso limpo / peso bruto`.
-   * É ele que converte o peso limpo necessário no BRUTO a retirar.
-   */
-  const yieldSamples = new Map<string, number[]>();
-  for (const pt of portioningsDesc) {
-    if (pt.rawWeightGrams <= 0) continue;
-    const rawId = pt.rawProduct?.productId ?? pt.product.productId;
-    const arr = yieldSamples.get(rawId) ?? [];
-    if (arr.length < MOVING_AVG_WINDOW) arr.push(pt.cleanWeightGrams / pt.rawWeightGrams);
-    yieldSamples.set(rawId, arr);
-  }
-  const rawYield = new Map<string, number>();
-  for (const [rawId, arr] of yieldSamples) {
-    if (arr.length > 0) rawYield.set(rawId, arr.reduce((s, v) => s + v, 0) / arr.length);
-  }
-
   // Separa os itens por categoria do cadastro do produto:
   // "Materia Prima" (ou sem categoria cadastrada) entra em Compras;
   // "Porcionado" entra em Produção. Produtos antigos sem categoria
@@ -821,12 +804,16 @@ function ReportsContent() {
       gain: v.gain,
       raw: v.raw,
       count: v.count,
-      pct: v.raw > 0 ? (v.loss / v.raw) * 100 : 0,
-      gainPct: v.raw > 0 ? (v.gain / v.raw) * 100 : 0,
+      // Rendimento líquido (ganhos − perdas) e seu % do peso bruto:
+      // positivo = ganho, negativo = perda — é ele que aparece nas colunas
+      // "Rendimento" / "% Rendimento" (as colunas Perda/Ganho separadas
+      // saíram do relatório).
+      rend: v.gain - v.loss,
+      rendPct: v.raw > 0 ? ((v.gain - v.loss) / v.raw) * 100 : 0,
       // Unidade da matéria-prima no cadastro (kg | l).
       unit: productMap.get(productId)?.unit,
     }))
-    .sort((a, b) => b.loss - a.loss);
+    .sort((a, b) => a.rend - b.rend);
 
   // `unit` acompanha a matéria-prima para exibir os pesos na unidade
   // cadastrada do produto (kg | l) — a base continua em gramas.
@@ -894,6 +881,15 @@ function ReportsContent() {
     if (!writeoffDestSet.has(key)) return false;
     return selectedWriteoffs === null || selectedWriteoffs.has(key);
   };
+
+  /**
+   * Destinos de baixa SELECIONADOS, na ordem do cadastro: é deles que
+   * saem os grupos de colunas (Peso · Qtd. Etiquetas · %). Com "Todas"
+   * marcada = todos; sem nenhuma opção marcada = vazio (sem grupos).
+   */
+  const selectedWriteoffOptions = relAllWriteoffs
+    ? writeoffFilterOptions
+    : writeoffFilterOptions.filter((name) => relWriteoffs.includes(name));
 
   // Mesmos filtros da aba Perdas (grupo, fornecedor, período) sobre a DATA
   // do porcionamento; o filtro de produto é aplicado por linha (saída).
@@ -981,10 +977,15 @@ function ReportsContent() {
     );
   };
 
-  /** Vendas/perdas por `${porcionamento}-${produto de saída}` no período. */
+  /** Vendas/baixas por `${porcionamento}-${produto de saída}` no período. */
   const extrasByKey = new Map<
     string,
-    { vendaPeso: number; vendaQtd: number; perdaPeso: number; perdaQtd: number }
+    {
+      vendaPeso: number;
+      vendaQtd: number;
+      /** Baixas POR DESTINO (chave canônica) — uma coluna por destino. */
+      writeoffs: Record<string, { peso: number; qtd: number }>;
+    }
   >();
   for (const m of movements) {
     if (m.itemType !== 'portioned') continue;
@@ -998,13 +999,16 @@ function ReportsContent() {
     if (!pt) continue;
     const key = `${pt._id}-${m.product.productId}`;
     const cur =
-      extrasByKey.get(key) ?? { vendaPeso: 0, vendaQtd: 0, perdaPeso: 0, perdaQtd: 0 };
+      extrasByKey.get(key) ?? { vendaPeso: 0, vendaQtd: 0, writeoffs: {} };
     if (isVenda) {
       cur.vendaPeso += m.weightGrams ?? 0;
       cur.vendaQtd += m.quantity;
     } else {
-      cur.perdaPeso += m.weightGrams ?? 0;
-      cur.perdaQtd += m.quantity;
+      const destKey = writeoffKey(dest);
+      const w = cur.writeoffs[destKey] ?? { peso: 0, qtd: 0 };
+      w.peso += m.weightGrams ?? 0;
+      w.qtd += m.quantity;
+      cur.writeoffs[destKey] = w;
     }
     extrasByKey.set(key, cur);
   }
@@ -1049,8 +1053,7 @@ function ReportsContent() {
             : labels.reduce((s, i) => s + i.weightGrams, 0);
         const extras =
           extrasByKey.get(`${pt._id}-${o.productId}`) ??
-          { vendaPeso: 0, vendaQtd: 0, perdaPeso: 0, perdaQtd: 0 };
-        const base = pesoProduzido;
+          { vendaPeso: 0, vendaQtd: 0, writeoffs: {} };
         return {
           key: `${pt._id}-${o.productId}`,
           productId: o.productId,
@@ -1066,9 +1069,7 @@ function ReportsContent() {
           qtdEstoque: inStock.length,
           vendaPeso: extras.vendaPeso,
           vendaQtd: extras.vendaQtd,
-          perdaPeso: extras.perdaPeso,
-          perdaQtd: extras.perdaQtd,
-          pctPerda: base > 0 ? (extras.perdaPeso / base) * 100 : 0,
+          writeoffs: extras.writeoffs,
         };
       });
     })
@@ -1085,8 +1086,16 @@ function ReportsContent() {
   const totalQtdEstoque = productionReportRows.reduce((s, r) => s + r.qtdEstoque, 0);
   const totalVendaPeso = productionReportRows.reduce((s, r) => s + r.vendaPeso, 0);
   const totalVendaQtd = productionReportRows.reduce((s, r) => s + r.vendaQtd, 0);
-  const totalPerdaPeso = productionReportRows.reduce((s, r) => s + r.perdaPeso, 0);
-  const totalPerdaQtd = productionReportRows.reduce((s, r) => s + r.perdaQtd, 0);
+  /** Totais de baixa POR DESTINO — alimentam a linha de totais por coluna. */
+  const writeoffTotals = new Map<string, { peso: number; qtd: number }>();
+  for (const r of productionReportRows) {
+    for (const [destKey, v] of Object.entries(r.writeoffs)) {
+      const t = writeoffTotals.get(destKey) ?? { peso: 0, qtd: 0 };
+      t.peso += v.peso;
+      t.qtd += v.qtd;
+      writeoffTotals.set(destKey, t);
+    }
+  }
 
   /**
    * Caixa de destino de baixa. Com "Todas as opções" marcada as caixas
@@ -1114,6 +1123,7 @@ function ReportsContent() {
 
   /** Exporta o relatório filtrado para Excel (CSV separado por ";"). */
   const exportProducaoBaixas = () => {
+    const wfKeys = selectedWriteoffOptions.map(writeoffKey);
     const headers = [
       'Data',
       'Produto',
@@ -1124,9 +1134,12 @@ function ReportsContent() {
       'Total de Etiquetas Produzidas',
       'Peso em Estoque (g)',
       'Etiquetas em Estoque',
-      // Colunas de baixa FIXAS: peso, porcentagem e porções do(s) motivo(s)
-      // de baixa marcados na linha "Baixas:" (as de VENDA saíram da tabela).
-      ...WRITEOFF_REL_COLUMNS.map((c) => c.label),
+      // Um grupo de 3 colunas POR destino de baixa marcado (Peso · Qtd · %).
+      ...selectedWriteoffOptions.flatMap((name) => [
+        `${name} — Peso (g)`,
+        `${name} — Qtd. Etiquetas`,
+        `${name} — %`,
+      ]),
     ];
     const rowsOut = productionReportRows.map((r) => {
       const cells: (string | number)[] = [
@@ -1139,16 +1152,101 @@ function ReportsContent() {
         r.etiquetasProduzidas,
         r.pesoEstoque,
         r.qtdEstoque,
-        r.perdaPeso,
-        r.pctPerda.toFixed(1),
-        r.perdaQtd,
+        ...wfKeys.flatMap((k) => {
+          const v = r.writeoffs[k] ?? { peso: 0, qtd: 0 };
+          return [
+            v.peso,
+            v.qtd,
+            (r.pesoProduzido > 0 ? (v.peso / r.pesoProduzido) * 100 : 0).toFixed(1),
+          ];
+        }),
       ];
       return cells;
     });
+    // Linha de totais por coluna (espelha a linha de totais da tabela).
+    rowsOut.push([
+      '',
+      'Total',
+      '',
+      '',
+      '',
+      totalPesoProduzido,
+      totalEtiquetasProduzidas,
+      totalPesoEstoque,
+      totalQtdEstoque,
+      ...wfKeys.flatMap((k) => {
+        const t = writeoffTotals.get(k);
+        return [
+          t?.peso ?? 0,
+          t?.qtd ?? 0,
+          (totalPesoProduzido > 0 && t ? (t.peso / totalPesoProduzido) * 100 : 0).toFixed(1),
+        ];
+      }),
+    ]);
     downloadCsv('relatorio-producao-e-baixas', headers, rowsOut);
   };
 
-  /** Colunas da tabela: fixas + as 3 colunas de baixa (sempre visíveis). */
+  /**
+   * Cabeçalho de um grupo de baixa: nome do DESTINO + sub-rótulo da
+   * coluna (Peso / Qtd. Etiquetas / %), em duas linhas — é o agrupamento
+   * visual de cada opção marcada na linha "Baixas:".
+   */
+  const wfHeader = (destName: string, sub: string) => (
+    <Box component="span" sx={{ display: 'block', lineHeight: 1.35 }}>
+      <Box component="span" sx={{ display: 'block', fontWeight: 700 }}>
+        {destName}
+      </Box>
+      <Box
+        component="span"
+        sx={{ display: 'block', fontWeight: 500, color: 'text.secondary' }}
+      >
+        {sub}
+      </Box>
+    </Box>
+  );
+  /** Filete à esquerda marcando o início de cada grupo de destino. */
+  const wfGroupBorder = { borderLeft: `1px solid ${colors.border.subtle}` } as const;
+
+  /** Chave canônica de cada destino selecionado (ordem do cadastro). */
+  const wfDestKeys = selectedWriteoffOptions.map(writeoffKey);
+
+  /** Um grupo de 3 colunas (Peso · Qtd. Etiquetas · %) por destino marcado. */
+  const writeoffColumns: ResponsiveTableColumn<ProductionReportRow>[] =
+    selectedWriteoffOptions.flatMap((name, i) => {
+      const destKey = wfDestKeys[i];
+      return [
+        {
+          id: `wf${i}-peso`,
+          header: wfHeader(name, 'Peso'),
+          mobileLabel: `${name} — Peso`,
+          headerSx: wfGroupBorder,
+          sx: wfGroupBorder,
+          cell: (r) => `${r.writeoffs[destKey]?.peso ?? 0}${unitSuffix(r.unit)}`,
+        },
+        {
+          id: `wf${i}-qtd`,
+          header: wfHeader(name, 'Qtd. Etiquetas'),
+          mobileLabel: `${name} — Qtd. Etiquetas`,
+          align: 'right',
+          cell: (r) => r.writeoffs[destKey]?.qtd ?? 0,
+        },
+        {
+          // % daquela baixa sobre o peso produzido DA LINHA (mesma base
+          // de sempre, agora por destino).
+          id: `wf${i}-pct`,
+          header: wfHeader(name, '%'),
+          mobileLabel: `${name} — %`,
+          cell: (r) =>
+            formatPercent(
+              r.pesoProduzido > 0
+                ? ((r.writeoffs[destKey]?.peso ?? 0) / r.pesoProduzido) * 100
+                : 0,
+            ),
+        },
+      ];
+    });
+
+  /** Colunas da tabela: fixas + um grupo de baixa por destino marcado. */
   const relTableColumns: ResponsiveTableColumn<ProductionReportRow>[] = [
     { id: 'data', header: 'Data', cell: (r) => formatDate(r.data) },
     {
@@ -1208,25 +1306,38 @@ function ReportsContent() {
       align: 'right',
       cell: (r) => r.qtdEstoque,
     },
-    // ===== Colunas de BAIXA — FIXAS (sem checkbox) =====
-    // Calculadas sobre o(s) motivo(s) de baixa marcado(s) na linha "Baixas:".
-    {
-      id: 'perdaPeso',
-      header: WRITEOFF_REL_COLUMNS[0].label,
-      cell: (r) => `${r.perdaPeso}${unitSuffix(r.unit)}`,
-    },
-    {
-      id: 'perdaPct',
-      header: WRITEOFF_REL_COLUMNS[1].label,
-      cell: (r) => formatPercent(r.pctPerda),
-    },
-    {
-      id: 'perdaQtd',
-      header: WRITEOFF_REL_COLUMNS[2].label,
-      align: 'right',
-      cell: (r) => r.perdaQtd,
-    },
+    // ===== Colunas de BAIXA — um grupo por destino marcado =====
+    ...writeoffColumns,
   ];
+
+  /**
+   * Linha de totais por coluna (rodapé da tabela): soma de cada coluna,
+   * inclusive dentro de cada grupo de destino; o % do total é recalculado
+   * sobre o peso produzido total (não é soma de percentuais).
+   */
+  const relFooterById = new Map<string, ReactNode>([
+    ['data', '—'],
+    ['produto', 'Total'],
+    ['fornecedor', '—'],
+    ['lote', '—'],
+    ['loteOrigem', '—'],
+    ['pesoProduzido', fmtG(totalPesoProduzido)],
+    ['etiquetasProduzidas', totalEtiquetasProduzidas],
+    ['pesoEstoque', fmtG(totalPesoEstoque)],
+    ['qtdEstoque', totalQtdEstoque],
+  ]);
+  wfDestKeys.forEach((destKey, i) => {
+    const t = writeoffTotals.get(destKey);
+    relFooterById.set(`wf${i}-peso`, fmtG(t?.peso ?? 0));
+    relFooterById.set(`wf${i}-qtd`, t?.qtd ?? 0);
+    relFooterById.set(
+      `wf${i}-pct`,
+      formatPercent(
+        totalPesoProduzido > 0 && t ? (t.peso / totalPesoProduzido) * 100 : 0,
+      ),
+    );
+  });
+  const relFooterCells = relTableColumns.map((c) => relFooterById.get(c.id) ?? '—');
 
   const exportPerdas = () => {
     downloadCsv(
@@ -1409,24 +1520,77 @@ function ReportsContent() {
       const avgWeight = weights.length
         ? weights.reduce((s, w) => s + w, 0) / weights.length
         : null;
+      // Peso da porção na PREVISÃO: campo do cadastro ("Peso da porção
+      // (g)", só para itens porcionados) tem prioridade quando preenchido;
+      // senão, cai na média automática de hoje. Só afeta esta previsão —
+      // o porcionamento continua calculando o peso como sempre.
+      const cadastroWeight =
+        (a.product.portionWeightGrams ?? 0) > 0
+          ? (a.product.portionWeightGrams as number)
+          : null;
+      const pesoPorcao = cadastroWeight ?? avgWeight;
       const deficit = below ? min - a.portionedCount : 0;
-      // Peso limpo que falta produzir (g) e bruto correspondente, já
-      // convertido pelo rendimento histórico da matéria-prima de origem.
-      const missingClean = avgWeight ? deficit * avgWeight : 0;
-      const yieldAvg =
-        stats && rawYield.get(stats.rawProductId)
-          ? (rawYield.get(stats.rawProductId) as number)
-          : 1;
+
+      // % de RENDIMENTO BRUTO do PRODUTO no último porcionamento que o
+      // contém: (qtd × peso da porção) ÷ peso bruto daquele porcionamento
+      // (62,95% p/ tiras, 23,24% p/ iscas no exemplo real). O percentual
+      // de perda NÃO entra nesta etapa — o resto do bruto é perda, e o
+      // rendimento completo sai no passo a passo abaixo.
+      const latestOutput = latest
+        ? portioningOutputs(latest).find((o) => o.productId === a.product._id)
+        : undefined;
+      const yieldPct =
+        latest && latestOutput && latest.rawWeightGrams > 0
+          ? ((latestOutput.portionsCount ?? 0) *
+              (latestOutput.portionWeightGrams ?? 0)) /
+            latest.rawWeightGrams
+          : null;
+
+      // Peso LÍQUIDO que falta produzir (déficit × peso da porção) e o
+      // BRUTO correspondente: líquido ÷ % de rendimento bruto do produto.
+      const missingClean = below && pesoPorcao ? deficit * pesoPorcao : 0;
       const brutoIndividual =
-        below && missingClean > 0 ? Math.round(missingClean / yieldAvg) : 0;
+        missingClean > 0 && yieldPct ? Math.round(missingClean / yieldPct) : 0;
+      // Sem histórico de porcionamento (ou sem % de rendimento) não há
+      // previsão confiável — a linha avisa em vez de exibir número errado.
+      const hasForecastData = Boolean(pesoPorcao && yieldPct);
+
+      // Passo a passo do rendimento do bruto: saídas do último
+      // porcionamento escaladas pelo bruto previsto + perda (o que sobra
+      // do bruto). Ex.: 47,85kg bruto → 30,13kg tiras + 11,12kg iscas +
+      // 6,60kg perda.
+      let breakdown: { label: string; grams: number }[] | null = null;
+      if (brutoIndividual > 0 && latest && latest.rawWeightGrams > 0) {
+        const outs = portioningOutputs(latest);
+        const ordered = [
+          ...outs.filter((o) => o.productId === a.product._id),
+          ...outs.filter((o) => o.productId !== a.product._id),
+        ];
+        const items = ordered.map((o) => ({
+          label: o.productName,
+          grams:
+            (((o.portionsCount ?? 0) * (o.portionWeightGrams ?? 0)) /
+              latest.rawWeightGrams) *
+            brutoIndividual,
+        }));
+        const produced = items.reduce((s, i) => s + i.grams, 0);
+        breakdown = [
+          ...items,
+          { label: 'perda', grams: Math.max(0, brutoIndividual - produced) },
+        ];
+      }
+
       return {
         product: a.product,
         portionedCount: a.portionedCount,
         min,
         below,
         deficit,
-        latest,
-        avgWeight,
+        pesoPorcao,
+        yieldPct,
+        missingClean,
+        hasForecastData,
+        breakdown,
         rawProductId: stats?.rawProductId ?? '',
         brutoIndividual,
         estimatedRaw: brutoIndividual,
@@ -1479,9 +1643,11 @@ function ReportsContent() {
         'Porcionadas',
         'Mínimo',
         'Déficit',
-        '% Perda Últ.',
+        '% Rendimento Últ. (%)',
         'Peso Porção (g)',
+        'Peso Líquido Previsto (g)',
         'Bruto Estimado (g)',
+        'Rendimento Esperado',
         'Status',
       ],
       prodRows.map((r) => [
@@ -1490,10 +1656,20 @@ function ReportsContent() {
         r.portionedCount,
         r.min,
         r.below ? r.deficit : 0,
-        r.latest ? (r.latest.lossPercentage ?? 0).toFixed(1) : '',
-        r.avgWeight ? Math.round(r.avgWeight) : '',
-        r.below && r.estimatedRaw > 0 ? Math.round(r.estimatedRaw) : '',
-        r.below ? 'Abaixo do mínimo' : r.min <= 0 ? 'Sem mínimo' : 'OK',
+        r.yieldPct ? (r.yieldPct * 100).toFixed(2) : '',
+        r.pesoPorcao ? Math.round(r.pesoPorcao) : '',
+        r.below && r.missingClean > 0 ? Math.round(r.missingClean) : '',
+        r.below && r.estimatedRaw > 0 ? r.estimatedRaw : '',
+        r.breakdown
+          ? r.breakdown.map((b) => `${b.label}: ${Math.round(b.grams)}g`).join(' + ')
+          : '',
+        r.below
+          ? r.hasForecastData
+            ? 'Abaixo do mínimo'
+            : 'Abaixo do mínimo (sem dados de previsão)'
+          : r.min <= 0
+            ? 'Sem mínimo'
+            : 'OK',
       ]),
     );
   };
@@ -1690,46 +1866,31 @@ function ReportsContent() {
                   columns={[
                     { id: 'produto', header: 'Produto', primary: true, cell: (r) => r.name },
                     {
-                      id: 'perda',
-                      header: 'Perda',
-                      cell: (r) => (
-                        <Typography fontWeight={700} sx={{ color: colors.status.danger }}>
-                          {fmtG(r.loss, r.unit)}
-                        </Typography>
-                      ),
-                    },
-                    {
-                      id: 'pct',
-                      header: '% Perda',
-                      cell: (r) => <ToneChip label={`${r.pct.toFixed(1)}%`} tone="green" />,
-                    },
-                    {
-                      // Saldo por matéria-prima: azul com "+" quando houve ganho
-                      // (rendimento acima do bruto); vermelho com "−" quando houve perda.
-                      id: 'ganho',
-                      header: 'Ganho',
+                      // Rendimento líquido (ganhos − perdas): "+" em preto
+                      // quando é ganho, "−" em vermelho quando é perda,
+                      // zero em preto sem sinal.
+                      id: 'rendimento',
+                      header: 'Rendimento',
                       cell: (r) =>
-                        r.gain > 0 ? (
-                          <Typography fontWeight={700} sx={{ color: colors.brand.navyDark }}>
-                            {`+${fmtG(r.gain, r.unit)}`}
-                          </Typography>
-                        ) : r.loss > 0 ? (
+                        r.rend > 0 ? (
+                          <Typography fontWeight={700}>{`+${fmtG(r.rend, r.unit)}`}</Typography>
+                        ) : r.rend < 0 ? (
                           <Typography fontWeight={700} sx={{ color: colors.status.danger }}>
-                            {`-${fmtG(r.loss, r.unit)}`}
+                            {`−${fmtG(-r.rend, r.unit)}`}
                           </Typography>
                         ) : (
-                          '—'
+                          <Typography fontWeight={700}>{fmtG(0, r.unit)}</Typography>
                         ),
                     },
                     {
-                      id: 'pctGanho',
-                      header: '% Ganho',
-                      cell: (r) =>
-                        r.gain > 0 ? (
-                          <ToneChip label={`${r.gainPct.toFixed(1)}%`} tone="blue" />
-                        ) : (
-                          '—'
-                        ),
+                      id: 'pctRendimento',
+                      header: '% Rendimento',
+                      cell: (r) => (
+                        <ToneChip
+                          label={`${r.rend > 0 ? '+' : r.rend < 0 ? '−' : ''}${Math.abs(r.rendPct).toFixed(1)}%`}
+                          tone={r.rend < 0 ? 'red' : 'green'}
+                        />
+                      ),
                     },
                     { id: 'registos', header: 'Registos', cell: (r) => r.count },
                   ]}
@@ -1872,12 +2033,13 @@ function ReportsContent() {
                 </Box>
 
                 {/* Baixas: todos os destinos registrados como "Baixar"
-                    (Cadastros → Destinos) + "Todas as opções" — filtram SÓ
-                    as colunas de baixa do Relatório de Produção e Baixas
-                    (Rendimento e Histórico mudam apenas pelos filtros de
-                    cima). As caixas individuais sempre aceitam clique:
-                    clicar com "Todas as opções" marcada exclui só aquele
-                    destino do filtro. */}
+                    (Cadastros → Destinos) + "Todas as opções" — filtram e
+                    montam OS GRUPOS de colunas de baixa do Relatório de
+                    Produção e Baixas (Rendimento e Histórico mudam apenas
+                    pelos filtros de cima). Desmarcar "Todas" desmarca todas
+                    as individuais (sem opção → sem colunas de baixa, com
+                    aviso); clicar numa individual com "Todas" marcada
+                    exclui só aquele destino. */}
                 <Box
                   className="no-print"
                   sx={{
@@ -1901,11 +2063,12 @@ function ReportsContent() {
                             setRelAllWriteoffs(true);
                             setRelWriteoffs([]);
                           } else {
-                            // Desmarcar "Todas" mantém todos os destinos
-                            // marcados — antes relWriteoffs ficava [] e o
-                            // filtro zerava TODAS as colunas de baixa.
+                            // Desmarcar "Todas" desmarca TAMBÉM todas as
+                            // opções individuais — nenhuma opção marcada
+                            // esconde os grupos de baixa (com aviso) em vez
+                            // de exibir números antigos.
                             setRelAllWriteoffs(false);
-                            setRelWriteoffs(writeoffFilterOptions);
+                            setRelWriteoffs([]);
                           }
                         }}
                       />
@@ -1929,8 +2092,15 @@ function ReportsContent() {
                   ))}
                 </Box>
 
-                {/* Colunas de baixa são FIXAS (Peso Kg/L, Porcentagem % e
-                    Porções) — sem checkbox; as de VENDA saíram da tabela. */}
+                {/* Sem nenhuma opção de baixa marcada os grupos de colunas
+                    somem e o aviso ocupa o lugar — nenhum dado de baixa
+                    aparece sem seleção. As de VENDA continuam fora da
+                    tabela. */}
+                {selectedWriteoffOptions.length === 0 && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                    Selecione ao menos uma opção de baixa para exibir as colunas de baixa.
+                  </Typography>
+                )}
                 <ResponsiveTable
                   paper={false}
                   size="small"
@@ -1939,6 +2109,9 @@ function ReportsContent() {
                   rows={productionReportRows}
                   rowKey={(r) => r.key}
                   emptyMessage="Nenhum porcionamento para os filtros selecionados"
+                  footerCells={
+                    productionReportRows.length > 0 ? relFooterCells : undefined
+                  }
                   footerNote={
                     productionReportRows.length > 0 ? (
                       <Typography variant="body2" fontWeight={700}>
@@ -1947,8 +2120,6 @@ function ReportsContent() {
                         Em estoque: {totalQtdEstoque} etiqueta(s) ({totalPesoEstoque}g)
                         {totalVendaQtd > 0 &&
                           ` · Venda: ${totalVendaQtd} porção(ões) (${totalVendaPeso}g)`}
-                        {' · '}
-                        {`Perdido: ${totalPerdaQtd} porção(ões) (${totalPerdaPeso}g)`}
                       </Typography>
                     ) : undefined
                   }
@@ -2293,7 +2464,8 @@ function ReportsContent() {
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                   Quantidade de etiquetas porcionadas em estoque vs. mínimo definido. O bruto
-                  estimado considera a perda do último porcionamento de cada produto.
+                  estimado usa o peso da porção e o rendimento bruto do produto no último
+                  porcionamento — sem considerar a perda nesta etapa.
                 </Typography>
                 <ResponsiveTable
                   paper={false}
@@ -2330,35 +2502,81 @@ function ReportsContent() {
                         ),
                     },
                     {
-                      id: 'pctPerda',
-                      header: '% Perda Últ. Porcion.',
+                      // % de rendimento bruto do PRODUTO no último
+                      // porcionamento que o contém (sem perda na conta).
+                      id: 'yieldPct',
+                      header: '% Rendimento (últ. porcion.)',
                       cell: (r) =>
-                        r.latest ? (
-                          <ToneChip
-                            label={`${(r.latest.lossPercentage ?? 0).toFixed(1)}%`}
-                            tone="green"
-                          />
+                        r.yieldPct ? (
+                          <ToneChip label={`${(r.yieldPct * 100).toFixed(2)}%`} tone="green" />
                         ) : (
                           '—'
                         ),
                     },
                     {
+                      // Peso da porção usado na previsão: campo do
+                      // cadastro (se preenchido) → média automática.
                       id: 'pesoPorcao',
                       header: 'Peso Porção',
                       cell: (r) =>
-                        r.avgWeight
-                          ? `${Math.round(r.avgWeight)}${unitSuffix(r.product.unit)}`
+                        r.pesoPorcao
+                          ? `${Math.round(r.pesoPorcao)}${unitSuffix(r.product.unit)}`
                           : '—',
                     },
                     {
+                      // Passo a passo completo: déficit × peso da porção =
+                      // líquido → ÷ % de rendimento = bruto; e o rendimento
+                      // do bruto (saídas escaladas + perda), como no
+                      // relatório de produção.
                       id: 'brutoEstimado',
                       header: 'Bruto Estimado a Retirar',
-                      cell: (r) =>
-                        r.below && r.estimatedRaw > 0 ? (
-                          <WeightPair grams={r.estimatedRaw} tone="amber" unit={r.product.unit} />
-                        ) : (
-                          '—'
-                        ),
+                      fullWidthOnMobile: true,
+                      cell: (r) => {
+                        if (!r.below) return '—';
+                        if (!(r.estimatedRaw > 0)) {
+                          return r.hasForecastData ? (
+                            '—'
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">
+                              sem dados de previsão
+                            </Typography>
+                          );
+                        }
+                        return (
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography fontWeight={700} sx={{ color: colors.status.warning }}>
+                              {formatUnitTotal(r.estimatedRaw, r.product.unit)}
+                            </Typography>
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ display: 'block' }}
+                            >
+                              {r.deficit} × {Math.round(r.pesoPorcao ?? 0)}
+                              {unitSuffix(r.product.unit)} ={' '}
+                              {formatUnitTotal(r.missingClean, r.product.unit)} líquido ÷{' '}
+                              {((r.yieldPct ?? 0) * 100).toFixed(2)}%
+                            </Typography>
+                            {r.breakdown && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ display: 'block' }}
+                              >
+                                →{' '}
+                                {r.breakdown
+                                  .map(
+                                    (b, i) =>
+                                      `${formatUnitTotal(b.grams, r.product.unit)} ${b.label}${
+                                        i < r.breakdown!.length - 1 ? ' +' : ''
+                                      }`,
+                                  )
+                                  .join(' ')}
+                              </Typography>
+                            )}
+                          </Box>
+                        );
+                      },
                     },
                     {
                       id: 'status',
