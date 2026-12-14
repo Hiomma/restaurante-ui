@@ -1,4 +1,28 @@
-﻿
+﻿# restaurante-ui
+
+Frontend do **SIETIMA** — porcionamento, estoque e etiquetas de um restaurante. Next.js 16 (App Router) + React 19, MUI + Tailwind, TanStack Query.
+
+## Commands
+
+- `npm run dev` — dev server (Turbopack); a API espera a UI em `http://localhost:3001` (CORS padrão da API).
+- `npx vitest run` — testes (`npm test` roda em watch). Testes ficam junto do código: `app/<tela>/page.test.tsx` e `lib/*.test.ts`.
+- `npm run lint` / `npm run build`.
+- `NEXT_PUBLIC_API_URL` aponta para a API (padrão `http://localhost:3000`) — `lib/api.ts`.
+
+## Layout
+
+- `app/<tela>/page.tsx` — uma tela por rota: dashboard (`app/page.tsx`), cadastros, products, portionings, movements, stock, stock-movements, history, reports, agenda, receiving, employees, login. Não há camada de serviços: as telas falam com `lib/queries.ts` (hooks React Query) e, pontualmente, com `lib/api.ts` direto.
+- `app/components/` — `NavigationRail` (menu + filtro de permissões), `LoggedLayout` (AppBar), `LabelPreview` (etiqueta + impressão), `ResponsiveTable`/`ResponsiveTabs` (mobile).
+- `lib/` — `api.ts` (axios com Bearer do localStorage), `queries.ts` (React Query), `permissions.ts` (`useAccess`), `printService.ts` (Zebra via printer-service), `design-system/`, `session.ts`, `utils.ts`, `validation.ts`.
+
+## Conventions
+
+- **Permissões**: `useAccess()` só esconde/bloqueia a interface — a API aplica as mesmas travas. `EMPLOYEE_PERMISSION_DEFAULTS` em `lib/permissions.ts` é o espelho de `EMPLOYEE_DEFAULTS` em `restaurante-api/src/permission-profiles/permission-profiles.service.ts`: mudar os dois.
+- **Erros de sessão**: 401 encerra a sessão e redireciona para `/login`; 403 é falta de permissão e **não** pode derrubar a sessão (`lib/api.ts`).
+- **Impressão**: `lib/printService.ts` posta para o printer-service (`http://127.0.0.1:17421`) e, se ele falhar, cai no `window.print()` — os dois caminhos precisam continuar funcionando. Contrato do endpoint em `lib/printService.test.ts`.
+- **Celular é alvo de primeiro uso**: o sistema é usado no dia a dia no telefone — use `ResponsiveTable`/`ResponsiveTabs` em vez de tabelas crus, e teste a tela estreita.
+- **Pesos**: sempre exibidos na unidade do cadastro do produto (`kg` | `l`, com `ml` nas etiquetas) — não fixe gramas na tela.
+
 ## Agent skills
 
 ### Issue tracker
