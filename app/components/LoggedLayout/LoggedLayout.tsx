@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import NavigationRail from '@/app/components/NavigationRail/NavigationRail';
 import { AppBar, Box, Drawer, IconButton, Toolbar, useMediaQuery, useTheme } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import { colors } from '@/lib/design-system';
+import { useMe } from '@/lib/queries';
+import { setPrinterServiceHost } from '@/lib/printService';
 
 export default function LoggedLayout({
   children,
@@ -14,6 +16,14 @@ export default function LoggedLayout({
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // IP do printer-service (tela Impressão) → endereço usado por toda a UI
+  // ao imprimir; vazio mantém o localhost.
+  const { data: me } = useMe();
+  const printerServiceIp = me?.company?.printerServiceIp;
+  useEffect(() => {
+    setPrinterServiceHost(printerServiceIp);
+  }, [printerServiceIp]);
 
   return (
     <Box sx={{ display: 'flex' }}>

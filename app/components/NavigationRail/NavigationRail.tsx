@@ -27,6 +27,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 // que é atualizado junto com a tag no release (v2.4.0, v2.4.1, ...).
 import packageJson from '@/package.json';
 import ReceiptIcon from '@mui/icons-material/Receipt';
+import PrintIcon from '@mui/icons-material/Print';
 import ChangePasswordDialog from '@/app/components/ChangePasswordDialog/ChangePasswordDialog';
 import { clearToken, resetSessionCache } from '@/lib/session';
 import { useAccess } from '@/lib/permissions';
@@ -42,6 +43,7 @@ const navItems = [
   { icon: <QrCodeScannerIcon />, label: 'Estoque', path: '/stock' },
   { icon: <BarChartIcon />, label: 'Relatórios', path: '/reports' },
   { icon: <EventNoteIcon />, label: 'Agenda', path: '/agenda' },
+  { icon: <PrintIcon />, label: 'Impressão', path: '/impressao' },
 ];
 
 /**
@@ -58,6 +60,8 @@ const NAV_PERMISSION_BY_PATH: Record<string, keyof ReturnType<typeof useAccess>>
   '/stock': 'estoqueView',
   '/reports': 'relatorios',
   '/agenda': 'agendaView',
+  // Configuração de impressão: mesmo nível de Cadastros (dono/ADM).
+  '/impressao': 'cadastros',
 };
 
 export default function NavigationRail({

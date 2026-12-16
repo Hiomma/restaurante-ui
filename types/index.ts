@@ -10,6 +10,8 @@ export interface User {
     cnpj?: string;
     address?: string;
     phone?: string;
+    /** IP da máquina que roda o printer-service (vazio = 127.0.0.1). */
+    printerServiceIp?: string;
   };
 }
 

@@ -3,16 +3,47 @@ import type { LabelData } from '@/app/components/LabelPreview/LabelPreview';
 /**
  * Serviço de impressão local compartilhado (Brinquedoteca + Restaurante).
  *
- * O endpoint `POST /print/etiqueta` imprime a etiqueta NATIVAMENTE na Zebra
- * ZD220 (ZPL) com o MESMO conteúdo que aparece no navegador. A UI usa o
- * resultado apenas como sinal:
+ * O endpoint `POST /print/etiqueta` imprime a etiqueta NATIVAMENTE na
+ * impressora de etiquetas (ZPL — Zebra ZD220, Elgin L42 Pro, ...) com o MESMO
+ * conteúdo que aparece no navegador. A UI usa o resultado apenas como sinal:
  *
  * - `true`  → TODAS as etiquetas foram confirmadas pelo serviço; pula o
- *   `window.print()` do navegador (já saíram na Zebra).
+ *   `window.print()` do navegador (já saíram na impressora).
  * - `false` → serviço fora do ar, resposta inesperada ou erro; a chamada cai
  *   no fallback do navegador, inalterado.
+ *
+ * O endereço do serviço vem de `company.printerServiceIp` (tela Impressão,
+ * salvo em `PUT /users/me`); vazio = localhost — mesmo padrão da Brinquedoteca.
  */
-export const PRINTER_SERVICE_BASE_URL = 'http://127.0.0.1:17421';
+export const PRINTER_SERVICE_DEFAULT_BASE_URL = 'http://127.0.0.1:17421';
+
+/** Host configurado pelo LoggedLayout a partir de `me.company.printerServiceIp`. */
+let configuredHost: string | undefined;
+
+/**
+ * Normaliza o host do serviço para uma base URL:
+ * `192.168.1.50` → `http://192.168.1.50:17421`, `host:8080` → `http://host:8080`,
+ * `http://...` (ou com caminho) → como está. Vazio → localhost.
+ */
+export function resolvePrinterServiceBaseUrl(host?: string): string {
+  const value = (host ?? '').trim().replace(/\/+$/, '');
+  if (!value) return PRINTER_SERVICE_DEFAULT_BASE_URL;
+  if (/^https?:\/\//i.test(value)) return value;
+  const authority = value.includes('/') ? value.slice(0, value.indexOf('/')) : value;
+  // Com porta explícita ou com caminho, é uma URL completa; senão porta padrão.
+  if (value.includes('/') || /:\d+$/.test(authority)) return `http://${value}`;
+  return `http://${value}:17421`;
+}
+
+/** Configura o host do serviço (chamado pelo LoggedLayout com o `useMe`). */
+export function setPrinterServiceHost(host?: string): void {
+  configuredHost = (host ?? '').trim() || undefined;
+}
+
+/** Base URL efetiva do serviço (configurada ou localhost). */
+export function getPrinterServiceBaseUrl(): string {
+  return resolvePrinterServiceBaseUrl(configuredHost);
+}
 
 /** Health rápido: não segura o clique do usuário por muito tempo. */
 const HEALTH_TIMEOUT_MS = 800;
@@ -74,10 +105,10 @@ async function fetchWithTimeout(
 }
 
 /** Health primeiro: só seguimos se responder for o serviço da brinquedoteca. */
-async function isServiceAvailable(): Promise<boolean> {
+async function isServiceAvailable(base?: string): Promise<boolean> {
   try {
     const resp = await fetchWithTimeout(
-      `${PRINTER_SERVICE_BASE_URL}/health`,
+      `${base ?? getPrinterServiceBaseUrl()}/health`,
       { method: 'GET' },
       HEALTH_TIMEOUT_MS,
     );
@@ -109,7 +140,7 @@ export async function printEtiquetasNativas(labels: LabelData[]): Promise<boolea
 
     for (const label of labels) {
       const resp = await fetchWithTimeout(
-        `${PRINTER_SERVICE_BASE_URL}/print/etiqueta`,
+        `${getPrinterServiceBaseUrl()}/print/etiqueta`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -126,4 +157,106 @@ export async function printEtiquetasNativas(labels: LabelData[]): Promise<boolea
   } catch {
     return false;
   }
+}
+
+/** Sonda de saúde exportada para a tela de Impressão. */
+export async function checkPrinterServiceHealth(base?: string): Promise<boolean> {
+  if (typeof fetch === 'undefined') return false;
+  return isServiceAvailable(base);
+}
+
+// ---- Registro de impressoras (GET/PUT /config/printers do serviço) ----
+
+/** Classe de design: etiqueta (ZPL) ou cupom (ESC/POS). */
+export type PrinterClass = 'etiqueta' | 'cupom';
+/** Conexão: rede (TCP/IP, com IP) ou local (USB/fila do Windows). */
+export type PrinterConnection = 'network' | 'local';
+
+/** Entrada do registro de impressoras — espelho do PrinterEntry do serviço. */
+export interface PrinterEntry {
+  id: string;
+  name: string;
+  class: PrinterClass;
+  connection: PrinterConnection;
+  tcpHost: string;
+  tcpPort: number;
+  /** Etiqueta + local: fila do Windows (USB). */
+  queueName: string;
+  /** Cupom + local: 'usb' | 'serial' | '' (= usb). */
+  localType: string;
+  serialPort: string;
+  baudRate: number;
+  model: string;
+  /** Mídia da etiqueta (ZPL). */
+  dpi: number;
+  labelWidthMm: number;
+  labelHeightMm: number;
+  darkness: number;
+  asciiOnly: boolean;
+}
+
+export interface PrintersConfig {
+  printers: PrinterEntry[];
+  /** Impressora padrão por classe (`etiqueta` | `cupom` → id). */
+  defaults: Record<string, string>;
+}
+
+export interface PrinterTestResult {
+  ok: boolean;
+  error?: string | null;
+  destino: string;
+}
+
+/** Config/sonda são mais lentas que o health (o teste TCP pode levar ~2s). */
+const CONFIG_TIMEOUT_MS = 8000;
+
+async function configFetch(path: string, init?: RequestInit, base?: string): Promise<Response> {
+  return fetchWithTimeout(
+    `${base ?? getPrinterServiceBaseUrl()}${path}`,
+    {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    },
+    CONFIG_TIMEOUT_MS,
+  );
+}
+
+function serviceError(status: number, body: unknown): Error {
+  const error = (body as { error?: string } | null)?.error;
+  return new Error(error ?? `Serviço de impressão respondeu ${status}`);
+}
+
+/** Lê o registro de impressoras (`GET /config/printers`). */
+export async function fetchPrintersConfig(base?: string): Promise<PrintersConfig> {
+  const resp = await configFetch('/config/printers', undefined, base);
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) throw serviceError(resp.status, body);
+  return body as PrintersConfig;
+}
+
+/** Grava o registro inteiro (`PUT /config/printers`); 400 → Error com a mensagem. */
+export async function savePrintersConfig(
+  config: PrintersConfig,
+  base?: string,
+): Promise<PrintersConfig> {
+  const resp = await configFetch(
+    '/config/printers',
+    { method: 'PUT', body: JSON.stringify(config) },
+    base,
+  );
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) throw serviceError(resp.status, body);
+  return body as PrintersConfig;
+}
+
+/** Botão "Testar": sonda a impressora (TCP/fila/DLL) sem imprimir. */
+export async function testPrinter(printer: PrinterEntry, base?: string): Promise<PrinterTestResult> {
+  const resp = await configFetch(
+    '/config/printers/test',
+    { method: 'POST', body: JSON.stringify(printer) },
+    base,
+  );
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) throw serviceError(resp.status, body);
+  return body as PrinterTestResult;
 }
