@@ -37,6 +37,7 @@ vi.mock('@/lib/queries', () => ({
 }));
 
 vi.mock('@/lib/printService', () => ({
+  PRINTER_SERVICE_DOWNLOAD_URL: 'https://download.test/brinquedoteca-printer.zip',
   resolvePrinterServiceBaseUrl: (host?: string) =>
     host ? `http://${host}:17421` : 'http://127.0.0.1:17421',
   setPrinterServiceHost: vi.fn(),
@@ -154,6 +155,11 @@ describe('Impressão page', () => {
     // nada alterado ainda → Salvar desabilitado
     expect((screen.getByRole('button', { name: 'Salvar alterações' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Testar serviço' })).toBeTruthy();
+
+    // botão de download do serviço (rota /downloads da API da Brinquedoteca)
+    const download = screen.getByRole('link', { name: 'Baixar serviço de impressão' });
+    expect(download.getAttribute('href')).toBe('https://download.test/brinquedoteca-printer.zip');
+    expect(download.getAttribute('target')).toBe('_blank');
   });
 
   it('enables saving after an edit and sends the whole registry back', async () => {

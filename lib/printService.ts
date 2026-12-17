@@ -17,6 +17,15 @@ import type { LabelData } from '@/app/components/LabelPreview/LabelPreview';
  */
 export const PRINTER_SERVICE_DEFAULT_BASE_URL = 'http://127.0.0.1:17421';
 
+/**
+ * URL do zip do serviço — rota `/downloads` da API da Brinquedoteca
+ * (a mesma que o botão "Serviço de impressão" do brinquedoteca-ui usa).
+ * Sobrescrevível com `NEXT_PUBLIC_PRINTER_DOWNLOAD_URL` (outro host da API).
+ */
+export const PRINTER_SERVICE_DOWNLOAD_URL =
+  process.env.NEXT_PUBLIC_PRINTER_DOWNLOAD_URL?.trim() ||
+  'https://mariasobreira.taild95344.ts.net:45001/downloads/brinquedoteca-printer.zip';
+
 /** Host configurado pelo LoggedLayout a partir de `me.company.printerServiceIp`. */
 let configuredHost: string | undefined;
 

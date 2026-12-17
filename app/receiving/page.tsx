@@ -28,6 +28,7 @@ import { todayISODate } from '@/lib/utils';
 import LoggedLayout from '../components/LoggedLayout/LoggedLayout';
 import BrDateField from '../components/BrDateField/BrDateField';
 import LabelPreview, { type LabelData } from '../components/LabelPreview/LabelPreview';
+import PrinterServiceDownload from '../components/PrinterServiceDownload/PrinterServiceDownload';
 import { colors } from '@/lib/design-system';
 
 interface ReceiveRow {
@@ -663,15 +664,18 @@ export default function ReceivingPage() {
             <Typography variant="body1" sx={{ color: colors.gray[500] }}>
               {pending.length} etiqueta(s) gerada(s)
             </Typography>
-            <Button
-              variant="contained"
-              startIcon={<PrintIcon />}
-              disabled={saving}
-              onClick={handleSaveAndPrint}
-              sx={primaryBtnSx}
-            >
-              Imprimir e Salvar no Estoque
-            </Button>
+            <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+              <PrinterServiceDownload size="small" />
+              <Button
+                variant="contained"
+                startIcon={<PrintIcon />}
+                disabled={saving}
+                onClick={handleSaveAndPrint}
+                sx={primaryBtnSx}
+              >
+                Imprimir e Salvar no Estoque
+              </Button>
+            </Box>
           </Box>
 
           <Box

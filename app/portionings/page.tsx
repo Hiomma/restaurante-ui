@@ -53,6 +53,7 @@ import ResponsiveTable from '../components/ResponsiveTable/ResponsiveTable';
 import type { ResponsiveTableColumn } from '../components/ResponsiveTable/ResponsiveTable';
 import QrScannerDialog from '../components/QrScannerDialog/QrScannerDialog';
 import LabelPreview, { type LabelData } from '../components/LabelPreview/LabelPreview';
+import PrinterServiceDownload from '../components/PrinterServiceDownload/PrinterServiceDownload';
 import { colors } from '@/lib/design-system';
 
 const fieldSx = {
@@ -1641,6 +1642,7 @@ export default function PortioningsPage() {
               {looseUnitSuffix} por etiqueta)
             </Typography>
             <Box sx={{ display: 'flex', gap: 1 }}>
+              <PrinterServiceDownload size="small" />
               <Button
                 onClick={() => setLooseItems([])}
                 variant="outlined"
@@ -1995,6 +1997,7 @@ export default function PortioningsPage() {
               {printingLabels.length} etiqueta(s) do porcionamento
             </Typography>
             <Box sx={{ display: 'flex', gap: 1 }}>
+              <PrinterServiceDownload size="small" />
               <Button
                 onClick={() => setPrintingLabels(null)}
                 variant="outlined"

@@ -37,6 +37,7 @@ import LoggedLayout from '../components/LoggedLayout/LoggedLayout';
 import ResponsiveTable from '../components/ResponsiveTable/ResponsiveTable';
 import BrDateField from '../components/BrDateField/BrDateField';
 import LabelPreview, { type LabelData } from '../components/LabelPreview/LabelPreview';
+import PrinterServiceDownload from '../components/PrinterServiceDownload/PrinterServiceDownload';
 import { colors } from '@/lib/design-system';
 
 const thSx = { fontWeight: 700, color: colors.gray[800] };
@@ -572,6 +573,7 @@ export default function HistoryPage() {
                 >
                   Excluir ({selectedLabels.length})
                 </Button>
+                <PrinterServiceDownload size="small" />
               </Box>
             </Box>
 

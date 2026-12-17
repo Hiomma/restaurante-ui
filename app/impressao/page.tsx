@@ -35,6 +35,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import { colors } from '@/lib/design-system';
 import LoggedLayout from '../components/LoggedLayout/LoggedLayout';
 import ConfirmDialog from '../components/ConfirmDialog/ConfirmDialog';
+import PrinterServiceDownload from '../components/PrinterServiceDownload/PrinterServiceDownload';
 import { useMe, useUpdateMe } from '@/lib/queries';
 import {
   checkPrinterServiceHealth,
@@ -331,14 +332,17 @@ export default function ImpressaoPage() {
             </Typography>
           </Box>
         </Box>
-        <Button
-          variant="outlined"
-          startIcon={<NetworkCheckIcon />}
-          onClick={runHealthTest}
-          sx={outlinedSx}
-        >
-          Testar serviço
-        </Button>
+        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+          <PrinterServiceDownload sx={outlinedSx} />
+          <Button
+            variant="outlined"
+            startIcon={<NetworkCheckIcon />}
+            onClick={runHealthTest}
+            sx={outlinedSx}
+          >
+            Testar serviço
+          </Button>
+        </Box>
       </Box>
 
       {health && (
