@@ -1,4 +1,5 @@
 import type { LabelData } from '@/app/components/LabelPreview/LabelPreview';
+import api from './api';
 
 /**
  * Serviço de impressão local compartilhado (Brinquedoteca + Restaurante).
@@ -17,14 +18,41 @@ import type { LabelData } from '@/app/components/LabelPreview/LabelPreview';
  */
 export const PRINTER_SERVICE_DEFAULT_BASE_URL = 'http://127.0.0.1:17421';
 
+/** Nome do arquivo salvo no computador do usuário. */
+export const PRINTER_SERVICE_DOWNLOAD_FILENAME = 'brinquedoteca-printer.zip';
+
 /**
- * URL do zip do serviço — rota `/downloads` da API da Brinquedoteca
- * (a mesma que o botão "Serviço de impressão" do brinquedoteca-ui usa).
- * Sobrescrevível com `NEXT_PUBLIC_PRINTER_DOWNLOAD_URL` (outro host da API).
+ * URL do zip do serviço — rota `/downloads` DESTA API (a Brinquedoteca expõe o
+ * mesmo endpoint para os usuários dela; cada app serve o zip para a própria
+ * sessão). A rota exige JWT, por isso o download é um fetch autenticado.
+ * Sobrescrevível com `NEXT_PUBLIC_PRINTER_DOWNLOAD_URL`.
  */
 export const PRINTER_SERVICE_DOWNLOAD_URL =
   process.env.NEXT_PUBLIC_PRINTER_DOWNLOAD_URL?.trim() ||
-  'https://mariasobreira.taild95344.ts.net:45001/downloads/brinquedoteca-printer.zip';
+  `${(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').replace(
+    /\/+$/,
+    '',
+  )}/downloads/${PRINTER_SERVICE_DOWNLOAD_FILENAME}`;
+
+/**
+ * Baixa o instalador do serviço de impressão.
+ *
+ * `GET /downloads/...` exige SESSÃO (JWT) — um `<a href>` não envia o
+ * `Authorization`, então o axios busca o zip como blob (com o token da
+ * sessão) e o salvamento é disparado por um link temporário.
+ */
+export async function downloadPrinterService(): Promise<void> {
+  const response = await api.get(PRINTER_SERVICE_DOWNLOAD_URL, {
+    responseType: 'blob',
+  });
+  const href = URL.createObjectURL(response.data as Blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = PRINTER_SERVICE_DOWNLOAD_FILENAME;
+  link.click();
+  // O clique já foi disparado; liberar a URL na hora pode cortar o download.
+  setTimeout(() => URL.revokeObjectURL(href), 0);
+}
 
 /** Host configurado pelo LoggedLayout a partir de `me.company.printerServiceIp`. */
 let configuredHost: string | undefined;
