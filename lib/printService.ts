@@ -229,6 +229,14 @@ export interface PrinterEntry {
   labelWidthMm: number;
   labelHeightMm: number;
   darkness: number;
+  /**
+   * Deslocamento da origem em mm (^LH). Positivo empurra o conteúdo para a
+   * direita — usa quando a borda esquerda da mídia não cai no dot 0 do
+   * printhead e a coluna esquerda sai cortada (guia/calibração da L40/L42).
+   * Opcional: um serviço ainda não atualizado responde sem elas.
+   */
+  offsetXMm?: number;
+  offsetYMm?: number;
   asciiOnly: boolean;
 }
 

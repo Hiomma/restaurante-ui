@@ -126,6 +126,8 @@ function blankPrinter(
     labelWidthMm: 58,
     labelHeightMm: 50,
     darkness: 10,
+    offsetXMm: 0,
+    offsetYMm: 0,
     asciiOnly: false,
   };
 }
@@ -677,6 +679,31 @@ export default function ImpressaoPage() {
                           onChange={(e) =>
                             updatePrinter(printer.id, {
                               darkness: Math.min(30, Math.max(0, Number(e.target.value) || 0)),
+                            })
+                          }
+                          size="small"
+                        />
+                        <TextField
+                          label="Desloc. X (mm)"
+                          type="number"
+                          inputProps={{ step: 0.5 }}
+                          value={printer.offsetXMm ?? 0}
+                          onChange={(e) =>
+                            updatePrinter(printer.id, {
+                              offsetXMm: Number(e.target.value) || 0,
+                            })
+                          }
+                          size="small"
+                          helperText="Empurra p/ direita se cortar à esquerda"
+                        />
+                        <TextField
+                          label="Desloc. Y (mm)"
+                          type="number"
+                          inputProps={{ step: 0.5 }}
+                          value={printer.offsetYMm ?? 0}
+                          onChange={(e) =>
+                            updatePrinter(printer.id, {
+                              offsetYMm: Number(e.target.value) || 0,
                             })
                           }
                           size="small"
